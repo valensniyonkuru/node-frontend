@@ -5,9 +5,7 @@ services:
     image: ${FRONTEND_IMAGE}
     container_name: crud_frontend
     ports:
-      - "${FRONTEND_PORT}:${FRONTEND_PORT}"
-    environment:
-      - VITE_API_URL=${VITE_API_URL}
+      - "80:80"
     restart: unless-stopped
     networks:
       - crud-network
