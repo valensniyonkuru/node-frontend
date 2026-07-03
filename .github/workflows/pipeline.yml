@@ -1,0 +1,120 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+      - run: npm install
+      - run: npm run build
+
+  build_image:
+    name: Build Docker Image
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        run: |
+          docker build \
+            -t valensniyonkuru/crud-frontend:latest \
+            -t valensniyonkuru/crud-frontend:${{ github.sha }} \
+            .
+          docker save valensniyonkuru/crud-frontend:latest \
+            -o image.tar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: image.tar
+
+  scan_image:
+    name: Scan Docker Image
+    needs: build_image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+      - run: docker load -i image.tar
+      - name: Scan with Trivy
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: valensniyonkuru/crud-frontend:latest
+          format: table
+          exit-code: 1
+          severity: CRITICAL
+          ignore-unfixed: true
+
+  push_and_deploy:
+    name: Push to Docker Hub and Deploy to EC2
+    needs: scan_image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          push: true
+          tags: |
+            valensniyonkuru/crud-frontend:latest
+            valensniyonkuru/crud-frontend:${{ github.sha }}
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
+            APP_DIR="/home/ubuntu/app"
+            mkdir -p "$APP_DIR"
+            cd "$APP_DIR"
+
+            # Clone or pull latest frontend code
+            if [ -d "crud-frontend" ]; then
+              cd crud-frontend && git pull origin main && cd ..
+            else
+              git clone https://github.com/valensniyonkuru/crud-frontend.git
+            fi
+
+            # Copy docker-compose.prod.yml to app directory
+            cp crud-frontend/docker-compose.prod.yml \
+              docker-compose.frontend.yml
+            echo "docker-compose.frontend.yml updated"
+
+            # Add frontend vars to .env if not already present
+            grep -q "FRONTEND_PORT" .env || \
+              echo "FRONTEND_PORT=3001" >> .env
+            grep -q "FRONTEND_IMAGE" .env || \
+              echo "FRONTEND_IMAGE=valensniyonkuru/crud-frontend:latest" >> .env
+            grep -q "VITE_API_URL" .env || \
+              echo "VITE_API_URL=http://54.220.166.10:3000" >> .env
+
+            # Pull latest image
+            docker pull valensniyonkuru/crud-frontend:latest
+
+            # Update image tag in .env
+            sed -i "s|FRONTEND_IMAGE=.*|FRONTEND_IMAGE=valensniyonkuru/crud-frontend:latest|" .env
+
+            # Deploy frontend
+            docker compose -f docker-compose.frontend.yml \
+              --env-file .env up -d
+
+            echo "Frontend deployed!"
+            docker compose -f docker-compose.frontend.yml ps
