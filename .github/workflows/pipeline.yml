@@ -87,14 +87,14 @@ jobs:
             cd "$APP_DIR"
 
             # Clone or pull latest frontend code
-            if [ -d "crud-frontend" ]; then
-              cd crud-frontend && git pull origin main && cd ..
+            if [ -d "node-frontend" ]; then
+              cd node-frontend && git pull origin main && cd ..
             else
-              git clone https://github.com/valensniyonkuru/crud-frontend.git
+              git clone https://github.com/valensniyonkuru/node-frontend.git
             fi
 
             # Copy docker-compose.prod.yml to app directory
-            cp crud-frontend/docker-compose.prod.yml \
+            cp node-frontend/docker-compose.prod.yml \
               docker-compose.frontend.yml
             echo "docker-compose.frontend.yml updated"
 
