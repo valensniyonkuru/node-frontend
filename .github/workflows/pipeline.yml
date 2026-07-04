@@ -112,6 +112,13 @@ jobs:
             # Update image tag in .env
             sed -i "s|FRONTEND_IMAGE=.*|FRONTEND_IMAGE=valensniyonkuru/crud-frontend:latest|" .env
 
+            # Stop and remove old frontend container
+            docker stop crud_frontend || true
+            docker rm -f crud_frontend || true
+
+            # Create network if not exists
+            docker network create crud-network || true
+
             # Deploy frontend
             docker compose -f docker-compose.frontend.yml \
               --env-file .env up -d

@@ -13,3 +13,4 @@ services:
 networks:
   crud-network:
     external: true
+    name: crud-network
